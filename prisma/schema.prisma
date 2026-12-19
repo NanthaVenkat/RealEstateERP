@@ -1,0 +1,1546 @@
+// BBIT Real Estate Partner ERP — Phase 1A + 1B schema
+// Later-phase entities are specified in docs/ARCHITECTURE.md §4 and arrive in their own migrations.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+}
+
+enum DeveloperStatus {
+  PROSPECT
+  UNDER_DISCUSSION
+  AGREEMENT_PENDING
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum DeveloperNoteKind {
+  NOTE
+  MEETING
+  COMMITMENT
+  CONTACT
+  STATUS_CHANGE
+}
+
+enum ProjectType {
+  PLOTS
+  APARTMENTS
+  VILLAS
+  MIXED
+}
+
+enum PropertyCategory {
+  RESIDENTIAL
+  COMMERCIAL
+  MIXED_USE
+  OTHER
+}
+
+enum ProjectStatus {
+  UPCOMING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  INACTIVE
+}
+
+enum ProjectVisibility {
+  INTERNAL
+  APPROVED_FOR_MARKETING
+  LIVE_FOR_CRM
+  TEMPORARILY_HIDDEN
+  INACTIVE
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  NEEDS_REVIEW
+}
+
+enum PropertyType {
+  PLOT
+  APARTMENT
+  VILLA
+}
+
+enum UnitStatus {
+  AVAILABLE
+  ON_HOLD
+  BOOKED
+  SOLD
+  WITHDRAWN
+}
+
+enum CommissionType {
+  PERCENTAGE
+  FIXED
+}
+
+enum CommissionTrigger {
+  BOOKING
+  AGREEMENT
+  REGISTRATION
+  PAYMENT_MILESTONE
+  OTHER
+}
+
+enum CommissionRuleStatus {
+  ACTIVE
+  SUPERSEDED
+  ENDED
+}
+
+enum DocumentKind {
+  AGREEMENT
+  BROCHURE
+  IMAGE
+  FLOOR_PLAN
+  LAYOUT_PLAN
+  PRICE_LIST
+  APPROVAL
+  VISIT_EVIDENCE
+  BOOKING_PROOF
+  INVOICE
+  PAYMENT_PROOF
+  EXPENSE_BILL
+  POLICY
+  OTHER
+}
+
+// ───────────────────────────── Identity & security ─────────────────────────────
+
+model User {
+  id                String    @id @default(cuid())
+  name              String
+  email             String    @unique
+  phone             String?
+  designation       String?
+  passwordHash      String
+  role              Role      @default(ADMIN)
+  isActive          Boolean   @default(true)
+  /// The built-in automation account: never signs in, never listed, used as the author of system actions.
+  isSystem          Boolean   @default(false)
+  failedLoginCount  Int       @default(0)
+  lockedUntil       DateTime?
+  lastLoginAt       DateTime?
+  passwordChangedAt DateTime  @default(now())
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  createdById       String?
+  createdBy         User?     @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdUsers      User[]    @relation("UserCreatedBy")
+
+  sessions               Session[]
+  resetTokens            PasswordResetToken[]
+  auditLogs              AuditLog[]
+  ownedDevelopers        Developer[]          @relation("DeveloperOwner")
+  createdDevelopers      Developer[]          @relation("DeveloperCreatedBy")
+  developerNotes         DeveloperNote[]
+  managedProjects        Project[]            @relation("ProjectManager")
+  createdProjects        Project[]            @relation("ProjectCreatedBy")
+  verifiedProjects       Project[]            @relation("ProjectVerifiedBy")
+  createdUnits           Unit[]
+  unitStatusChanges      UnitStatusHistory[]
+  createdCommissionRules CommissionRule[]     @relation("CommissionCreatedBy")
+  uploadedDocuments      Document[]
+
+  ownedCampaigns      Campaign[]           @relation("CampaignOwner")
+  createdCampaigns    Campaign[]           @relation("CampaignCreatedBy")
+  recordedSpend       CampaignSpend[]
+  createdCustomers    Customer[]
+  assignedLeads       Lead[]               @relation("LeadAssignee")
+  createdLeads        Lead[]               @relation("LeadCreatedBy")
+  assignmentsReceived LeadAssignment[]     @relation("AssignmentTo")
+  assignmentsLost     LeadAssignment[]     @relation("AssignmentFrom")
+  assignmentsMade     LeadAssignment[]     @relation("AssignmentBy")
+  leadActivities      LeadActivity[]
+  importBatches       ImportBatch[]
+  resolvedDuplicates  DuplicateCandidate[]
+  followUpsAssigned   FollowUp[]           @relation("FollowUpAssignee")
+  followUpsCreated    FollowUp[]           @relation("FollowUpCreatedBy")
+  followUpsClosed     FollowUp[]           @relation("FollowUpClosedBy")
+  visitsCoordinated   SiteVisit[]          @relation("VisitCoordinator")
+  visitsCreated       SiteVisit[]          @relation("VisitCreatedBy")
+  visitsClosed        SiteVisit[]          @relation("VisitClosedBy")
+  suggestionsShared   ProjectSuggestion[]  @relation("SuggestionSharedBy")
+  suggestionsAnswered ProjectSuggestion[]  @relation("SuggestionRespondedBy")
+  templatesCreated    WhatsAppTemplate[]   @relation("TemplateCreatedBy")
+  templatesUpdated    WhatsAppTemplate[]   @relation("TemplateUpdatedBy")
+
+  bookingsCreated   Booking[]           @relation("BookingCreatedBy")
+  bookingsConfirmed Booking[]           @relation("BookingConfirmedBy")
+  bookingsCancelled Booking[]           @relation("BookingCancelledBy")
+  invoicesCreated   CommissionInvoice[] @relation("InvoiceCreatedBy")
+  invoicesCancelled CommissionInvoice[] @relation("InvoiceCancelledBy")
+  receiptsCreated   CommissionReceipt[] @relation("ReceiptCreatedBy")
+  receiptsReversed  CommissionReceipt[] @relation("ReceiptReversedBy")
+  expensesSubmitted Expense[]           @relation("ExpenseSubmittedBy")
+  expensesDecided   Expense[]           @relation("ExpenseDecidedBy")
+  budgetsSet        ExpenseBudget[]
+
+  integrationsUpdated     Integration[]    @relation("IntegrationUpdatedBy")
+  integrationsApproved    Integration[]    @relation("IntegrationApprovedBy")
+  syncRunsStarted         SyncRun[]
+  notifications           Notification[]
+  automationRules         AutomationRule[]
+  automationRuns          AutomationRun[]
+  policiesOwned           Policy[]         @relation("PolicyOwner")
+  policiesCreated         Policy[]         @relation("PolicyCreatedBy")
+  policyVersionsPublished PolicyVersion[]  @relation("PolicyPublishedBy")
+  policyVersionsClosed    PolicyVersion[]  @relation("PolicyClosedBy")
+  policyVersionsCreated   PolicyVersion[]  @relation("PolicyVersionCreatedBy")
+  documentsRegistered     Document[]       @relation("DocumentRegisterUpdatedBy")
+}
+
+model Session {
+  id         String   @id // SHA-256 hash of the cookie token
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  expiresAt  DateTime
+  ip         String?
+  userAgent  String?
+
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id       String   @id @default(cuid())
+  at       DateTime @default(now())
+  actorId  String?
+  actor    User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action   String // CREATE, UPDATE, ARCHIVE, STATUS_CHANGE, LOGIN, LOGIN_FAILED, LOGOUT, PASSWORD_RESET, …
+  entity   String // User, Developer, Project, Unit, CommissionRule, Document, Auth
+  entityId String?
+  summary  String
+  before   Json?
+  after    Json?
+  ip       String?
+
+  @@index([at])
+  @@index([entity, entityId])
+  @@index([actorId])
+}
+
+model Counter {
+  name  String @id
+  value Int    @default(0)
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+// ───────────────────────────── Developers ─────────────────────────────
+
+model Developer {
+  id                  String          @id @default(cuid())
+  code                String          @unique // DEV-0001
+  companyName         String
+  displayName         String?
+  contactPerson       String
+  designation         String?
+  mobile              String
+  email               String?
+  officeAddress       String?
+  city                String
+  gstNumber           String?
+  registrationDetails String?
+  relationshipOwnerId String?
+  relationshipOwner   User?           @relation("DeveloperOwner", fields: [relationshipOwnerId], references: [id], onDelete: SetNull)
+  status              DeveloperStatus @default(PROSPECT)
+  agreementStartDate  DateTime?       @db.Date
+  agreementExpiryDate DateTime?       @db.Date
+  isArchived          Boolean         @default(false)
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  createdById         String?
+  createdBy           User?           @relation("DeveloperCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  projects  Project[]
+  notes     DeveloperNote[]
+  documents Document[]
+  leads     Lead[]
+  invoices  CommissionInvoice[]
+
+  @@index([status])
+  @@index([city])
+  @@index([companyName])
+}
+
+model DeveloperNote {
+  id          String            @id @default(cuid())
+  developerId String
+  developer   Developer         @relation(fields: [developerId], references: [id], onDelete: Restrict)
+  kind        DeveloperNoteKind @default(NOTE)
+  body        String
+  createdAt   DateTime          @default(now())
+  authorId    String?
+  author      User?             @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([developerId, createdAt])
+}
+
+// ───────────────────────────── Projects ─────────────────────────────
+
+model Project {
+  id                     String             @id @default(cuid())
+  code                   String             @unique // PRJ-0001 (system)
+  projectCode            String             @unique // business code entered by BBIT
+  developerId            String
+  developer              Developer          @relation(fields: [developerId], references: [id], onDelete: Restrict)
+  name                   String
+  projectType            ProjectType
+  propertyCategory       PropertyCategory   @default(RESIDENTIAL)
+  address                String
+  locality               String
+  city                   String
+  pinCode                String
+  mapsUrl                String // mandatory Google Maps location
+  latitude               Float?
+  longitude              Float?
+  landmarks              String?
+  totalUnits             Int                @default(0) // declared by developer; unit register drives live counts
+  totalLandArea          String?
+  description            String?
+  startingPrice          Decimal?           @db.Decimal(14, 2)
+  priceMin               Decimal?           @db.Decimal(14, 2)
+  priceMax               Decimal?           @db.Decimal(14, 2)
+  amenities              String[]
+  reraNumber             String?
+  approvalDetails        String?
+  launchDate             DateTime?          @db.Date
+  expectedCompletionDate DateTime?          @db.Date
+  projectManagerId       String?
+  projectManager         User?              @relation("ProjectManager", fields: [projectManagerId], references: [id], onDelete: SetNull)
+  status                 ProjectStatus      @default(UPCOMING)
+  visibility             ProjectVisibility  @default(INTERNAL)
+  verificationStatus     VerificationStatus @default(UNVERIFIED)
+  lastVerifiedAt         DateTime?
+  lastVerifiedById       String?
+  lastVerifiedBy         User?              @relation("ProjectVerifiedBy", fields: [lastVerifiedById], references: [id], onDelete: SetNull)
+  isArchived             Boolean            @default(false)
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  createdById            String?
+  createdBy              User?              @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  units           Unit[]
+  commissionRules CommissionRule[]
+  documents       Document[]
+  campaigns       CampaignProject[]
+  leads           Lead[]
+  leadActivities  LeadActivity[]
+  siteVisits      SiteVisit[]
+  suggestions     ProjectSuggestion[]
+  bookings        Booking[]
+  invoices        CommissionInvoice[]
+  expenses        Expense[]
+
+  @@index([developerId])
+  @@index([status])
+  @@index([city, locality])
+}
+
+// ───────────────────────────── Inventory ─────────────────────────────
+
+model Unit {
+  id              String       @id @default(cuid())
+  projectId       String
+  project         Project      @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  unitNumber      String
+  propertyType    PropertyType
+  tower           String?
+  floor           Int?
+  bhk             Int?
+  carpetArea      Decimal?     @db.Decimal(10, 2) // sq.ft
+  builtUpArea     Decimal?     @db.Decimal(10, 2) // sq.ft
+  plotArea        Decimal?     @db.Decimal(10, 2) // sq.ft
+  dimensions      String?
+  facing          String?
+  roadWidth       String?
+  configuration   String?
+  price           Decimal?     @db.Decimal(14, 2)
+  status          UnitStatus   @default(AVAILABLE)
+  remarks         String?
+  statusUpdatedAt DateTime     @default(now())
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  createdById     String?
+  createdBy       User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  history    UnitStatusHistory[]
+  siteVisits SiteVisit[]
+  bookings   Booking[]
+
+  @@unique([projectId, unitNumber])
+  @@index([projectId, status])
+  @@index([status])
+}
+
+model UnitStatusHistory {
+  id          String      @id @default(cuid())
+  unitId      String
+  unit        Unit        @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  fromStatus  UnitStatus?
+  toStatus    UnitStatus
+  reason      String?
+  changedAt   DateTime    @default(now())
+  changedById String?
+  changedBy   User?       @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([unitId, changedAt])
+}
+
+// ───────────────────────────── Commission configuration ─────────────────────────────
+
+/// Immutable terms. A revision inserts a new version and closes the previous one.
+model CommissionRule {
+  id                     String               @id @default(cuid())
+  code                   String               @unique // CR-0001
+  projectId              String
+  project                Project              @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  version                Int                  @default(1)
+  commissionType         CommissionType
+  rate                   Decimal?             @db.Decimal(6, 3) // percent, when PERCENTAGE
+  fixedAmount            Decimal?             @db.Decimal(14, 2) // when FIXED
+  applicablePropertyType PropertyType? // null = all unit types
+  applicableCategory     String?
+  trigger                CommissionTrigger
+  triggerNotes           String?
+  paymentTerms           String?
+  paymentDueDays         Int?
+  effectiveFrom          DateTime             @db.Date
+  effectiveTo            DateTime?            @db.Date
+  status                 CommissionRuleStatus @default(ACTIVE)
+  supersedesId           String?              @unique
+  supersedes             CommissionRule?      @relation("RuleRevision", fields: [supersedesId], references: [id], onDelete: Restrict)
+  supersededBy           CommissionRule?      @relation("RuleRevision")
+  revisionReason         String?
+  notes                  String?
+  createdAt              DateTime             @default(now())
+  createdById            String?
+  createdBy              User?                @relation("CommissionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  documents Document[]
+  bookings  Booking[]
+
+  @@index([projectId, status])
+}
+
+// ───────────────────────────── Documents ─────────────────────────────
+
+model Document {
+  id                  String             @id @default(cuid())
+  kind                DocumentKind
+  fileName            String
+  mimeType            String
+  sizeBytes           Int
+  storageKey          String             @unique
+  developerId         String?
+  developer           Developer?         @relation(fields: [developerId], references: [id], onDelete: Restrict)
+  projectId           String?
+  project             Project?           @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  commissionRuleId    String?
+  commissionRule      CommissionRule?    @relation(fields: [commissionRuleId], references: [id], onDelete: Restrict)
+  siteVisitId         String?
+  siteVisit           SiteVisit?         @relation(fields: [siteVisitId], references: [id], onDelete: Restrict)
+  bookingId           String?
+  booking             Booking?           @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  invoiceId           String?
+  invoice             CommissionInvoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  receiptId           String?
+  receipt             CommissionReceipt? @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  expenseId           String?
+  expense             Expense?           @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  policyVersionId     String?
+  policyVersion       PolicyVersion?     @relation(fields: [policyVersionId], references: [id], onDelete: Restrict)
+  /// Document register (Final phase): a short title, reference (e.g. RERA no.) and expiry date for renewals.
+  title               String?
+  reference           String?
+  expiryDate          DateTime?          @db.Date
+  registerUpdatedAt   DateTime?
+  registerUpdatedById String?
+  registerUpdatedBy   User?              @relation("DocumentRegisterUpdatedBy", fields: [registerUpdatedById], references: [id], onDelete: SetNull)
+  isArchived          Boolean            @default(false)
+  uploadedAt          DateTime           @default(now())
+  uploadedById        String?
+  uploadedBy          User?              @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([developerId])
+  @@index([projectId])
+  @@index([commissionRuleId])
+  @@index([siteVisitId])
+  @@index([bookingId])
+  @@index([invoiceId])
+  @@index([receiptId])
+  @@index([expenseId])
+  @@index([policyVersionId])
+  @@index([expiryDate])
+}
+
+// ═════════════════════════ Phase 1B — Marketing & CRM ═════════════════════════
+
+enum CampaignPlatform {
+  FACEBOOK
+  INSTAGRAM
+  FACEBOOK_INSTAGRAM
+  GOOGLE
+  WEBSITE
+  OTHER
+}
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  LIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+/// How spend of a multi-project campaign is attributed to projects. Never an implicit equal split.
+enum SpendAllocation {
+  UNALLOCATED // shared spend, not attributed to any project
+  EQUAL // BBIT explicitly chose an equal split
+  PERCENT // per-project percentages (remainder stays unallocated)
+}
+
+enum SpendSource {
+  MANUAL
+  IMPORT
+  SYNC // Phase 4 Meta Ads sync; a SYNC row for a day replaces manual/import for that day
+}
+
+model Campaign {
+  id               String           @id @default(cuid())
+  code             String           @unique // CMP-0001
+  name             String
+  platform         CampaignPlatform
+  placement        String?
+  objective        String?
+  externalId       String?          @unique // Meta campaign id (linked for the Ads sync)
+  externalName     String? // campaign name in Meta when last synced
+  externalStatus   String? // Meta effective_status when last synced (ERP status is managed separately)
+  externalSyncedAt DateTime?
+  ownerId          String?
+  owner            User?            @relation("CampaignOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  status           CampaignStatus   @default(DRAFT)
+  startDate        DateTime         @db.Date
+  endDate          DateTime?        @db.Date
+  approvedBudget   Decimal?         @db.Decimal(14, 2)
+  allocatedBudget  Decimal?         @db.Decimal(14, 2)
+  allocationMethod SpendAllocation  @default(UNALLOCATED)
+  notes            String?
+  isArchived       Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  createdById      String?
+  createdBy        User?            @relation("CampaignCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  projects CampaignProject[]
+  spend    CampaignSpend[]
+  leads    Lead[]
+  expenses Expense[]
+
+  @@index([status])
+  @@index([startDate])
+}
+
+model CampaignProject {
+  campaignId    String
+  campaign      Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  allocationPct Decimal? @db.Decimal(5, 2)
+
+  @@id([campaignId, projectId])
+  @@index([projectId])
+}
+
+model CampaignSpend {
+  id            String      @id @default(cuid())
+  campaignId    String
+  campaign      Campaign    @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  spendDate     DateTime    @db.Date
+  amount        Decimal     @db.Decimal(14, 2)
+  impressions   Int?
+  reach         Int?
+  clicks        Int?
+  source        SpendSource @default(MANUAL)
+  platformLeads Int? // leads the ad platform reports for the day (CRM leads are counted from Lead records)
+  syncedAt      DateTime?
+  notes         String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  recordedById  String?
+  recordedBy    User?       @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+
+  // Partial unique indexes in the migration: one MANUAL/IMPORT row and one SYNC row per campaign per day.
+  @@index([campaignId, spendDate])
+  @@index([spendDate])
+}
+
+enum LeadSource {
+  FACEBOOK
+  INSTAGRAM
+  GOOGLE
+  WEBSITE
+  WHATSAPP
+  PHONE_INBOUND
+  WALK_IN
+  REFERRAL
+  DEVELOPER
+  PROPERTY_PORTAL
+  LEGACY_IMPORT
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  CALLING_PENDING
+  CONNECTED
+  QUALIFIED
+  OPTIONS_SHARED
+  FOLLOW_UP
+  SITE_VISIT_SCHEDULED
+  SITE_VISIT_COMPLETED
+  NEGOTIATION
+  BOOKED
+  DROPPED
+  NOT_INTERESTED
+  RNR
+  INVALID
+}
+
+enum LeadPriority {
+  HOT
+  WARM
+  COLD
+}
+
+enum PurchaseTimeline {
+  IMMEDIATE
+  WITHIN_3_MONTHS
+  WITHIN_6_MONTHS
+  WITHIN_12_MONTHS
+  EXPLORING
+}
+
+enum PurchasePurpose {
+  SELF_USE
+  INVESTMENT
+  BOTH
+}
+
+enum ActivityType {
+  LEAD_CREATED
+  CALL_OUTBOUND
+  CALL_INBOUND
+  WHATSAPP_SENT
+  WHATSAPP_RECEIVED
+  EMAIL
+  MEETING
+  NOTE
+  PROJECT_SHARED
+  BROCHURE_SENT
+  PRICE_SHARED
+  NEGOTIATION
+  STATUS_CHANGE
+  ASSIGNMENT
+  LEGACY_NOTE
+  FOLLOW_UP_SCHEDULED
+  FOLLOW_UP_COMPLETED
+  FOLLOW_UP_POSTPONED
+  FOLLOW_UP_MISSED
+  FOLLOW_UP_CANCELLED
+  SITE_VISIT_SCHEDULED
+  SITE_VISIT_COMPLETED
+  SITE_VISIT_RESCHEDULED
+  SITE_VISIT_CANCELLED
+  SITE_VISIT_NO_SHOW
+  PROJECT_RESPONSE
+  BOOKING_CREATED
+  BOOKING_CONFIRMED
+  BOOKING_REGISTERED
+  BOOKING_CANCELLED
+}
+
+enum CallOutcome {
+  CONNECTED
+  NO_ANSWER
+  BUSY
+  SWITCHED_OFF
+  NOT_REACHABLE
+  WRONG_NUMBER
+  CALL_BACK_LATER
+}
+
+enum ActivitySource {
+  USER
+  SYSTEM
+  LEGACY_IMPORT
+}
+
+/// One person. A customer can have many enquiries (leads) across projects; the normalised mobile is the identity.
+model Customer {
+  id          String   @id @default(cuid())
+  code        String   @unique // CUS-00001
+  name        String
+  mobile      String   @unique // normalised: +91XXXXXXXXXX or +<country><number>
+  altMobile   String?
+  email       String?
+  city        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById String?
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  leads      Lead[]
+  duplicates DuplicateCandidate[]
+
+  @@index([email])
+  @@index([name])
+}
+
+/// One enquiry by a customer. History lives in LeadActivity (append-only); remarks are never overwritten.
+model Lead {
+  id               String            @id @default(cuid())
+  code             String            @unique // LD-00001
+  customerId       String
+  customer         Customer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  receivedAt       DateTime
+  source           LeadSource
+  campaignId       String?
+  campaign         Campaign?         @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  developerId      String?
+  developer        Developer?        @relation(fields: [developerId], references: [id], onDelete: Restrict)
+  projectId        String?
+  project          Project?          @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  propertyType     PropertyType?
+  budgetMin        Decimal?          @db.Decimal(14, 2)
+  budgetMax        Decimal?          @db.Decimal(14, 2)
+  preferredArea    String?
+  preferredCity    String?
+  bhk              Int?
+  plotSize         String?
+  facing           String?
+  purpose          PurchasePurpose?
+  timeline         PurchaseTimeline?
+  preferences      String?
+  assigneeId       String?
+  assignee         User?             @relation("LeadAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  assignedAt       DateTime?
+  priority         LeadPriority?
+  status           LeadStatus        @default(NEW)
+  statusChangedAt  DateTime          @default(now())
+  closeReason      String?
+  lastActivityAt   DateTime?
+  // First time the lead reached a funnel stage; kept even if the lead later drops.
+  contactedAt      DateTime?
+  qualifiedAt      DateTime?
+  visitScheduledAt DateTime?
+  visitedAt        DateTime?
+  bookedAt         DateTime?
+  importBatchId    String?
+  importBatch      ImportBatch?      @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
+  legacyData       Json?
+  /// Where an automatically captured enquiry came from (META_LEAD_ADS) and its id there; unique together.
+  externalSource   String?
+  externalId       String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  createdById      String?
+  createdBy        User?             @relation("LeadCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  activities    LeadActivity[]
+  webhookEvents WebhookEvent[]
+  assignments   LeadAssignment[]
+  duplicatesA   DuplicateCandidate[] @relation("DupLead")
+  duplicatesB   DuplicateCandidate[] @relation("DupOtherLead")
+  followUps     FollowUp[]
+  siteVisits    SiteVisit[]
+  suggestions   ProjectSuggestion[]
+  bookings      Booking[]
+
+  @@unique([externalSource, externalId])
+  @@index([customerId])
+  @@index([status])
+  @@index([assigneeId, status])
+  @@index([campaignId])
+  @@index([projectId])
+  @@index([receivedAt])
+  @@index([source])
+}
+
+/// Ownership history (append-only).
+model LeadAssignment {
+  id         String   @id @default(cuid())
+  leadId     String
+  lead       Lead     @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  fromUserId String?
+  fromUser   User?    @relation("AssignmentFrom", fields: [fromUserId], references: [id], onDelete: SetNull)
+  toUserId   String?
+  toUser     User?    @relation("AssignmentTo", fields: [toUserId], references: [id], onDelete: SetNull)
+  byId       String?
+  by         User?    @relation("AssignmentBy", fields: [byId], references: [id], onDelete: SetNull)
+  note       String?
+  at         DateTime @default(now())
+
+  @@index([leadId, at])
+}
+
+/// Case history. Append-only (DB trigger): corrections are new entries, never edits.
+model LeadActivity {
+  id               String            @id @default(cuid())
+  leadId           String
+  lead             Lead              @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  type             ActivityType
+  occurredAt       DateTime
+  callOutcome      CallOutcome?
+  body             String?
+  projectId        String?
+  project          Project?          @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  customerResponse String?
+  templateName     String?
+  templateId       String?
+  template         WhatsAppTemplate? @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  messageOutcome   MessageOutcome?
+  followUpId       String?
+  followUp         FollowUp?         @relation(fields: [followUpId], references: [id], onDelete: Restrict)
+  siteVisitId      String?
+  siteVisit        SiteVisit?        @relation(fields: [siteVisitId], references: [id], onDelete: Restrict)
+  bookingId        String?
+  booking          Booking?          @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  statusFrom       LeadStatus?
+  statusTo         LeadStatus?
+  source           ActivitySource    @default(USER)
+  authorId         String?
+  author           User?             @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt        DateTime          @default(now())
+
+  @@index([leadId, occurredAt])
+  @@index([authorId, occurredAt])
+  @@index([type, occurredAt])
+  @@index([followUpId])
+  @@index([siteVisitId])
+  @@index([bookingId])
+}
+
+enum ImportStatus {
+  PREVIEW
+  COMMITTED
+  CANCELLED
+}
+
+model ImportBatch {
+  id          String       @id @default(cuid())
+  code        String       @unique // IMP-0001
+  kind        String // LEADS
+  fileName    String
+  storageKey  String // original workbook, kept as the migration reference
+  sheetName   String
+  status      ImportStatus @default(PREVIEW)
+  totalRows   Int
+  validRows   Int
+  errorRows   Int
+  rows        Json // parsed rows with per-row errors and warnings
+  result      Json?
+  createdAt   DateTime     @default(now())
+  committedAt DateTime?
+  createdById String?
+  createdBy   User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  leads      Lead[]
+  duplicates DuplicateCandidate[]
+}
+
+enum DuplicateStatus {
+  OPEN
+  NOT_DUPLICATE
+  CONFIRMED_DUPLICATE
+}
+
+/// A possible duplicate flagged for human review. Never merged automatically.
+model DuplicateCandidate {
+  id             String          @id @default(cuid())
+  leadId         String
+  lead           Lead            @relation("DupLead", fields: [leadId], references: [id], onDelete: Restrict)
+  otherLeadId    String?
+  otherLead      Lead?           @relation("DupOtherLead", fields: [otherLeadId], references: [id], onDelete: Restrict)
+  customerId     String?
+  customer       Customer?       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  reason         String
+  status         DuplicateStatus @default(OPEN)
+  importBatchId  String?
+  importBatch    ImportBatch?    @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
+  createdAt      DateTime        @default(now())
+  resolvedAt     DateTime?
+  resolvedById   String?
+  resolvedBy     User?           @relation(fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolutionNote String?
+
+  @@index([status])
+  @@index([leadId])
+}
+
+// ═════════════════════════ Phase 2 — Follow-ups, site visits, matching, communications ═════════════════════════
+
+enum FollowUpStatus {
+  PENDING
+  COMPLETED
+  MISSED
+  CANCELLED
+}
+
+enum FollowUpChannel {
+  CALL
+  WHATSAPP
+  MEETING
+  EMAIL
+  SITE_VISIT
+  OTHER
+}
+
+/// A dated next step on a lead. "Due today", "Upcoming", "Overdue" and "Unassigned" are derived from dueAt / assignee.
+model FollowUp {
+  id            String          @id @default(cuid())
+  code          String          @unique // FU-00001
+  leadId        String
+  lead          Lead            @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  assigneeId    String?
+  assignee      User?           @relation("FollowUpAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  dueAt         DateTime
+  channel       FollowUpChannel @default(CALL)
+  action        String
+  status        FollowUpStatus  @default(PENDING)
+  postponeCount Int             @default(0)
+  outcome       String?
+  closedAt      DateTime?
+  closedById    String?
+  closedBy      User?           @relation("FollowUpClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  siteVisitId   String? // set for post-visit follow-ups
+  siteVisit     SiteVisit?      @relation(fields: [siteVisitId], references: [id], onDelete: Restrict)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  createdById   String?
+  createdBy     User?           @relation("FollowUpCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  activities LeadActivity[]
+
+  @@index([status, dueAt])
+  @@index([assigneeId, status, dueAt])
+  @@index([leadId, status])
+  @@index([siteVisitId])
+}
+
+enum SiteVisitStatus {
+  SCHEDULED
+  COMPLETED
+  RESCHEDULED
+  CANCELLED
+  NO_SHOW
+}
+
+enum InterestLevel {
+  HIGH
+  MEDIUM
+  LOW
+  NOT_INTERESTED
+}
+
+/// One planned visit. Rescheduling closes this record (RESCHEDULED) and creates a linked new one.
+model SiteVisit {
+  id                String          @id @default(cuid())
+  code              String          @unique // SV-00001
+  leadId            String
+  lead              Lead            @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  projectId         String
+  project           Project         @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  unitId            String?
+  unit              Unit?           @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  scheduledAt       DateTime
+  coordinatorId     String?
+  coordinator       User?           @relation("VisitCoordinator", fields: [coordinatorId], references: [id], onDelete: SetNull)
+  status            SiteVisitStatus @default(SCHEDULED)
+  notes             String?
+  visitedAt         DateTime?
+  feedback          String?
+  objections        String?
+  preferredUnit     String?
+  interestLevel     InterestLevel?
+  evidenceNote      String?
+  closeReason       String?
+  closedAt          DateTime?
+  closedById        String?
+  closedBy          User?           @relation("VisitClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  rescheduledFromId String?         @unique
+  rescheduledFrom   SiteVisit?      @relation("VisitReschedule", fields: [rescheduledFromId], references: [id], onDelete: Restrict)
+  rescheduledTo     SiteVisit?      @relation("VisitReschedule")
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  createdById       String?
+  createdBy         User?           @relation("VisitCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  followUps  FollowUp[]
+  activities LeadActivity[]
+  documents  Document[]
+
+  @@index([status, scheduledAt])
+  @@index([coordinatorId, scheduledAt])
+  @@index([projectId, scheduledAt])
+  @@index([leadId])
+}
+
+enum MatchType {
+  EXACT
+  CLOSE
+  NEARBY
+  OTHER
+}
+
+enum ShareChannel {
+  WHATSAPP
+  CALL
+  EMAIL
+  IN_PERSON
+}
+
+enum SuggestionResponse {
+  AWAITING
+  INTERESTED
+  NEEDS_INFO
+  VISIT_REQUESTED
+  NOT_INTERESTED
+}
+
+/// A project shared with a customer for one enquiry, with the match snapshot at the time and the customer's response.
+model ProjectSuggestion {
+  id             String             @id @default(cuid())
+  leadId         String
+  lead           Lead               @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  projectId      String
+  project        Project            @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  matchType      MatchType
+  distanceKm     Float?
+  availableUnits Int?
+  priceFrom      Decimal?           @db.Decimal(14, 2)
+  lastVerifiedAt DateTime?
+  staleConfirmed Boolean            @default(false)
+  channel        ShareChannel
+  shareCount     Int                @default(1)
+  sharedAt       DateTime           @default(now())
+  sharedById     String?
+  sharedBy       User?              @relation("SuggestionSharedBy", fields: [sharedById], references: [id], onDelete: SetNull)
+  response       SuggestionResponse @default(AWAITING)
+  responseNote   String?
+  respondedAt    DateTime?
+  respondedById  String?
+  respondedBy    User?              @relation("SuggestionRespondedBy", fields: [respondedById], references: [id], onDelete: SetNull)
+
+  @@unique([leadId, projectId])
+  @@index([projectId])
+  @@index([response])
+}
+
+enum TemplateCategory {
+  GREETING
+  PROJECT_INFO
+  FOLLOW_UP
+  SITE_VISIT
+  DOCUMENTS
+  PAYMENT
+  OTHER
+}
+
+enum MessageOutcome {
+  SENT
+  DELIVERED
+  READ
+  REPLIED
+  FAILED
+}
+
+/// Approved WhatsApp message templates for manual sending. Placeholders such as {{customer_name}} are filled in per lead.
+model WhatsAppTemplate {
+  id          String           @id @default(cuid())
+  name        String           @unique
+  category    TemplateCategory
+  language    String
+  body        String
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  createdById String?
+  createdBy   User?            @relation("TemplateCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById String?
+  updatedBy   User?            @relation("TemplateUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  activities LeadActivity[]
+}
+
+// ───────────────────────────── Phase 3: bookings, commission, finance ─────────────────────────────
+
+enum BookingStatus {
+  INITIATED
+  CONFIRMED
+  REGISTERED
+  CANCELLED
+}
+
+/// A customer's booking of one specific unit. Only CONFIRMED and REGISTERED count as conversions and sales.
+/// The commission rule is resolved by booking date and unit type; expected commission is fixed at confirmation.
+model Booking {
+  id                 String          @id @default(cuid())
+  code               String          @unique // BK-00001
+  leadId             String
+  lead               Lead            @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  projectId          String
+  project            Project         @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  unitId             String
+  unit               Unit            @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  bookingDate        DateTime        @db.Date
+  saleValue          Decimal         @db.Decimal(14, 2)
+  currency           String          @default("INR")
+  bookingAmount      Decimal?        @db.Decimal(14, 2)
+  paymentDate        DateTime?       @db.Date
+  developerRef       String?
+  agreementDate      DateTime?       @db.Date
+  registrationDate   DateTime?       @db.Date
+  status             BookingStatus   @default(INITIATED)
+  commissionRuleId   String?
+  commissionRule     CommissionRule? @relation(fields: [commissionRuleId], references: [id], onDelete: Restrict)
+  expectedCommission Decimal?        @db.Decimal(14, 2)
+  triggerDate        DateTime?       @db.Date
+  triggerNote        String?
+  notes              String?
+  confirmedAt        DateTime?
+  confirmedById      String?
+  confirmedBy        User?           @relation("BookingConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
+  cancelledAt        DateTime?
+  cancelReason       String?
+  cancelledById      String?
+  cancelledBy        User?           @relation("BookingCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  createdById        String?
+  createdBy          User?           @relation("BookingCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  activities   LeadActivity[]
+  documents    Document[]
+  invoiceLines CommissionInvoiceLine[]
+
+  @@index([leadId])
+  @@index([projectId, status])
+  @@index([unitId])
+  @@index([status, bookingDate])
+}
+
+enum InvoiceStatus {
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  CANCELLED
+}
+
+/// Commission invoice raised on a developer for one project's bookings. Amounts are fixed once issued;
+/// a correction is made by cancelling (only while nothing has been received) and issuing a new invoice.
+model CommissionInvoice {
+  id             String        @id @default(cuid())
+  code           String        @unique // CI-0001
+  invoiceNumber  String        @unique
+  developerId    String
+  developer      Developer     @relation(fields: [developerId], references: [id], onDelete: Restrict)
+  projectId      String
+  project        Project       @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  invoiceDate    DateTime      @db.Date
+  dueDate        DateTime      @db.Date
+  amount         Decimal       @db.Decimal(14, 2)
+  taxAmount      Decimal       @default(0) @db.Decimal(14, 2)
+  totalAmount    Decimal       @db.Decimal(14, 2)
+  amountReceived Decimal       @default(0) @db.Decimal(14, 2)
+  status         InvoiceStatus @default(ISSUED)
+  notes          String?
+  cancelledAt    DateTime?
+  cancelReason   String?
+  cancelledById  String?
+  cancelledBy    User?         @relation("InvoiceCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  createdById    String?
+  createdBy      User?         @relation("InvoiceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  lines     CommissionInvoiceLine[]
+  receipts  CommissionReceipt[]
+  documents Document[]
+
+  @@index([developerId])
+  @@index([projectId])
+  @@index([status, dueDate])
+  @@index([invoiceDate])
+}
+
+model CommissionInvoiceLine {
+  id        String            @id @default(cuid())
+  invoiceId String
+  invoice   CommissionInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  bookingId String
+  booking   Booking           @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  amount    Decimal           @db.Decimal(14, 2)
+
+  @@unique([invoiceId, bookingId])
+  @@index([bookingId])
+}
+
+enum PaymentMode {
+  BANK_TRANSFER
+  CHEQUE
+  UPI
+  CASH
+  OTHER
+}
+
+/// Money received against a commission invoice. Never edited or deleted; a mistake is reversed with a reason.
+model CommissionReceipt {
+  id            String            @id @default(cuid())
+  code          String            @unique // RC-00001
+  invoiceId     String
+  invoice       CommissionInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  receivedDate  DateTime          @db.Date
+  amount        Decimal           @db.Decimal(14, 2)
+  mode          PaymentMode
+  reference     String?
+  notes         String?
+  reversedAt    DateTime?
+  reverseReason String?
+  reversedById  String?
+  reversedBy    User?             @relation("ReceiptReversedBy", fields: [reversedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime          @default(now())
+  createdById   String?
+  createdBy     User?             @relation("ReceiptCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  documents Document[]
+
+  @@index([invoiceId])
+  @@index([receivedDate])
+}
+
+model ExpenseCategory {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  expenses Expense[]
+  budgets  ExpenseBudget[]
+}
+
+/// Monthly budget per expense category (month = first day of the month).
+model ExpenseBudget {
+  id          String          @id @default(cuid())
+  categoryId  String
+  category    ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  month       DateTime        @db.Date
+  amount      Decimal         @db.Decimal(14, 2)
+  updatedAt   DateTime        @updatedAt
+  updatedById String?
+  updatedBy   User?           @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([categoryId, month])
+}
+
+enum ExpenseStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+/// Operating expense. Advertising spend is recorded on campaigns, not here. Only APPROVED expenses count in reports.
+model Expense {
+  id            String          @id @default(cuid())
+  code          String          @unique // EX-00001
+  expenseDate   DateTime        @db.Date
+  categoryId    String
+  category      ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  amount        Decimal         @db.Decimal(14, 2)
+  payee         String
+  description   String
+  paymentMode   PaymentMode?
+  reference     String?
+  projectId     String?
+  project       Project?        @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  campaignId    String?
+  campaign      Campaign?       @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  status        ExpenseStatus   @default(SUBMITTED)
+  decidedAt     DateTime?
+  decisionNote  String?
+  decidedById   String?
+  decidedBy     User?           @relation("ExpenseDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  submittedById String?
+  submittedBy   User?           @relation("ExpenseSubmittedBy", fields: [submittedById], references: [id], onDelete: SetNull)
+
+  documents Document[]
+
+  @@index([status, expenseDate])
+  @@index([categoryId])
+  @@index([projectId])
+  @@index([campaignId])
+}
+
+// ───────────────────────────── Phase 4: integrations, analytics, automation ─────────────────────────────
+
+enum IntegrationKind {
+  META_ADS
+}
+
+/// One row per external integration. Credentials are AES-256-GCM encrypted (INTEGRATION_SECRET_KEY) and never sent to the browser.
+model Integration {
+  kind            IntegrationKind @id
+  enabled         Boolean         @default(false)
+  config          Json            @default("{}")
+  secrets         String?
+  approvalNote    String?
+  approvedAt      DateTime?
+  approvedById    String?
+  approvedBy      User?           @relation("IntegrationApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  accountName     String?
+  currency        String?
+  timezone        String?
+  lastTestedAt    DateTime?
+  lastTestOk      Boolean?
+  lastTestMessage String?
+  updatedAt       DateTime        @updatedAt
+  updatedById     String?
+  updatedBy       User?           @relation("IntegrationUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+enum SyncKind {
+  META_SPEND
+  META_LEADS
+}
+
+enum RunTrigger {
+  MANUAL
+  SCHEDULED
+  WEBHOOK
+}
+
+enum SyncStatus {
+  RUNNING
+  SUCCESS
+  PARTIAL
+  FAILED
+}
+
+/// Log of every sync with an external platform (append-only).
+model SyncRun {
+  id          String     @id @default(cuid())
+  kind        SyncKind
+  trigger     RunTrigger
+  status      SyncStatus @default(RUNNING)
+  rangeFrom   DateTime?  @db.Date
+  rangeTo     DateTime?  @db.Date
+  rowsRead    Int        @default(0)
+  rowsWritten Int        @default(0)
+  summary     Json?
+  error       String?
+  startedAt   DateTime   @default(now())
+  finishedAt  DateTime?
+  startedById String?
+  startedBy   User?      @relation(fields: [startedById], references: [id], onDelete: SetNull)
+
+  @@index([kind, startedAt])
+}
+
+enum WebhookStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  FAILED
+}
+
+/// Every inbound Meta Lead Ads notification (or backfilled lead), kept so nothing is lost and a failure can be retried.
+model WebhookEvent {
+  id          String        @id @default(cuid())
+  provider    String // META
+  kind        String // leadgen
+  externalId  String // Meta lead id
+  payload     Json
+  data        Json? // lead details fetched from Meta
+  status      WebhookStatus @default(RECEIVED)
+  attempts    Int           @default(0)
+  error       String?
+  result      String?
+  leadId      String?
+  lead        Lead?         @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  receivedAt  DateTime      @default(now())
+  processedAt DateTime?
+
+  @@unique([provider, kind, externalId])
+  @@index([status, receivedAt])
+}
+
+/// In-app notifications raised by automation rules. One per user per dedupe key, so a rule never repeats itself.
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String
+  title     String
+  body      String?
+  href      String?
+  dedupeKey String
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, readAt, createdAt])
+}
+
+/// Automation rule settings (Super Admin). Rules act only on records created after they were switched on, where stated.
+model AutomationRule {
+  key         String    @id
+  enabled     Boolean   @default(false)
+  params      Json      @default("{}")
+  state       Json      @default("{}")
+  enabledAt   DateTime?
+  updatedAt   DateTime  @updatedAt
+  updatedById String?
+  updatedBy   User?     @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+enum AutomationRunStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+  SKIPPED
+}
+
+/// Log of each automation rule run (append-only).
+model AutomationRun {
+  id          String              @id @default(cuid())
+  rule        String
+  trigger     RunTrigger
+  status      AutomationRunStatus @default(RUNNING)
+  checked     Int                 @default(0)
+  actions     Int                 @default(0)
+  summary     String?
+  error       String?
+  startedAt   DateTime            @default(now())
+  finishedAt  DateTime?
+  startedById String?
+  startedBy   User?               @relation(fields: [startedById], references: [id], onDelete: SetNull)
+
+  @@index([rule, startedAt])
+  @@index([startedAt])
+}
+
+/// A lease so only one scheduler (or server instance) runs a job at a time.
+model JobLock {
+  name        String   @id
+  lockedUntil DateTime
+  holder      String
+}
+
+// ═════════════════════════ Final phase — Policy & Document Management ═════════════════════════
+
+enum PolicyCategory {
+  HR
+  SALES
+  MARKETING
+  FINANCE
+  OPERATIONS
+  COMPLIANCE
+  DATA_PROTECTION
+  IT_SECURITY
+  OTHER
+}
+
+enum PolicyVersionStatus {
+  DRAFT
+  PUBLISHED
+  SUPERSEDED
+  WITHDRAWN
+  DISCARDED
+}
+
+/// An internal policy or SOP. Its text lives in versions; at most one version is published at a time.
+model Policy {
+  id                   String         @id @default(cuid())
+  code                 String         @unique // POL-0001
+  title                String
+  category             PolicyCategory
+  description          String?
+  ownerId              String?
+  owner                User?          @relation("PolicyOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  reviewIntervalMonths Int?
+  isArchived           Boolean        @default(false)
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  createdById          String?
+  createdBy            User?          @relation("PolicyCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  versions PolicyVersion[]
+}
+
+/// One version of a policy. A draft is editable; once published its text and dates are fixed (trigger).
+model PolicyVersion {
+  id            String              @id @default(cuid())
+  policyId      String
+  policy        Policy              @relation(fields: [policyId], references: [id], onDelete: Restrict)
+  version       Int
+  status        PolicyVersionStatus @default(DRAFT)
+  body          String
+  changeNote    String?
+  effectiveFrom DateTime?           @db.Date
+  reviewDue     DateTime?           @db.Date
+  publishedAt   DateTime?
+  publishedById String?
+  publishedBy   User?               @relation("PolicyPublishedBy", fields: [publishedById], references: [id], onDelete: SetNull)
+  closedAt      DateTime?
+  closedById    String?
+  closedBy      User?               @relation("PolicyClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  closeReason   String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  createdById   String?
+  createdBy     User?               @relation("PolicyVersionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  documents Document[]
+
+  @@unique([policyId, version])
+  @@index([status])
+}
